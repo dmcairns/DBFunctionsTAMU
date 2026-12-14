@@ -14,4 +14,6 @@ Description: This package creates the connection to the TAMU Database.
 License: What license is it under?
 Encoding: UTF-8
 LazyData: true
+Imports:
+    fabricQueryR, DBI, dbplyr, RMySQL, odbc, keyring, RPostgres, dplyr
 Config/roxygen2/version: 8.0.0

@@ -79,6 +79,42 @@ createDBConnection_abpa <- function(db_server, db_name=NULL, requirePW=TRUE){
 }
 
 
+#' Open a DB Connection to a Microsoft Fabric SQL endpoint
+#'
+#' Uses fabricQueryR::fabric_sql_connect(). With requirePW = TRUE the user signs
+#' in interactively through Microsoft Entra ID (browser). With requirePW = FALSE
+#' the connection signs in as a service principal, reading the client secret
+#' from the FABRIC_CLIENT_SECRET environment variable. Tenant and client IDs come
+#' from FABRICQUERYR_TENANT_ID and FABRICQUERYR_CLIENT_ID.
+#'
+#' @param db_server Fabric SQL server name, a complete connection string copied
+#'   from the Fabric portal, or a Warehouse/Lakehouse object returned by a
+#'   fabricQueryR discovery function. Defaults to the TAMU Fabric SQL endpoint.
+#' @param db_name Name of the database. Defaults to "ABPA Warehouse".
+#' @param requirePW Logical value to flag interactive sign-in (TRUE) versus
+#'   service principal sign-in with a client secret (FALSE)
+#' @return Database Connection
+#' @export
+createDBConnection_fabric <- function(db_server="4oa7g2g2i24uposxn4zcxdynue-7skxvwjpbhwehbqgawlswfl7m4.datawarehouse.fabric.microsoft.com", db_name="ABPA Warehouse", requirePW=TRUE){
+  if(requirePW){
+    con <- fabricQueryR::fabric_sql_connect(
+      server   = db_server,
+      database = db_name
+    )
+  } else {
+    client_secret <- Sys.getenv("FABRIC_CLIENT_SECRET")
+    if (nchar(client_secret) == 0) {
+      stop("FABRIC_CLIENT_SECRET is not set.")
+    }
+    con <- fabricQueryR::fabric_sql_connect(
+      server    = db_server,
+      database  = db_name,
+      auth_args = list(password = client_secret, auth_type = "client_credentials")
+    )
+  }
+  return(con)
+}
+
 #' Open a DB Connection to Helio Redshift server
 #'
 #' @param db_server Name of the server
@@ -132,6 +168,35 @@ closeAllDBConnections_abpa <- function(){
   lapply(open_conns, DBI::dbDisconnect)
 }
 
+
+#' Close Microsoft Fabric connections
+#'
+#' Finds valid DBI connections in the global environment that were opened
+#' through the Microsoft ODBC driver (as createDBConnection_fabric() and
+#' fabricQueryR::fabric_sql_connect() do) and disconnects them. ABPA (FreeTDS)
+#' and other connections are left open.
+#'
+#' @return Number of connections closed (invisibly)
+#' @export
+closeAllDBConnections_fabric <- function(){
+  is_fabric_conn <- function(x) {
+    inherits(x, "DBIConnection") &&
+      tryCatch(
+        identical(x@info$dbms.name, "Microsoft SQL Server") &&
+          grepl("msodbcsql", x@info$drivername, fixed = TRUE) &&
+          DBI::dbIsValid(x),
+        error = function(e) FALSE
+      )
+  }
+
+  all_objects <- mget(ls(envir = .GlobalEnv), envir = .GlobalEnv)
+  fabric_conns <- all_objects[vapply(all_objects, is_fabric_conn, logical(1))]
+
+  invisible(vapply(fabric_conns, function(x) {
+    DBI::dbDisconnect(x)
+    TRUE
+  }, logical(1)) |> sum())
+}
 
 #' Upsert entries into maria DB
 #'
